@@ -47,6 +47,51 @@ def test_wrapped_diagram_is_what_pretext_reads():
     assert w.startswith('<prefigure xmlns="https://prefigure.org" label="x-diagram">\n<diagram')
 
 
+def _walk(annotations):
+    return fig.walk_annotations(fig.parse_diagram(
+        '<diagram><coordinates><line at="l"/><line at="m"/><point at="P"/><label at="lab-P"/></coordinates>'
+        f"<annotations>{annotations}</annotations></diagram>"))
+
+
+def _a(ref, text="", inside=""):
+    return f'<annotation ref="{ref}"' + (f' text="{text}"' if text else "") + f">{inside}</annotation>"
+
+
+def test_annotations_are_walked_as_the_reader_meets_them():
+    w = _walk(_a("figure", "Two lines.", _a("l", "Line l.", _a("P", "P, on l.", _a("lab-P"))) + _a("m", "Line m.", _a("P", "P, on m."))))
+    assert not w["errors"] and not w["warnings"]
+    assert w["lines"] == ["- [figure] Two lines.", "  - [l] Line l.", "    - [P + lab-P] P, on l.",
+                          "  - [m] Line m.", "    - [P] P, on m."]
+    assert (w["stops"], w["farthest"]) == (5, 3)
+
+
+def test_a_repeated_annotation_with_a_label_is_an_error():
+    """diagcess keeps such an annotation by its name alone, so its first place vanishes."""
+    p = _a("P", "P.", _a("lab-P"))
+    w = _walk(_a("figure", "Two lines.", _a("l", "Line l.", p) + _a("m", "Line m.", p)))
+    assert len(w["errors"]) == 1 and "2 times" in w["errors"][0]
+
+
+def test_silent_groups_label_stops_and_long_levels():
+    assert "no text" in _walk(_a("figure", "F.", _a("g", "", _a("l", "Line l."))))["errors"][0]
+    assert "twice" in _walk(_a("figure", "F.", _a("l", "L.") + _a("l", "L.")))["errors"][0]
+    assert "stop of its own" in _walk(_a("figure", "F.", _a("lab-P", "Label P.")))["warnings"][0]
+    assert "one level" in _walk(_a("figure", "F.", "".join(_a(f"x{i}", "X.") for i in range(11))))["warnings"][0]
+    assert "words" in _walk(_a("figure", "word " * 61))["warnings"][0]
+
+
+def test_the_short_form_of_the_top_annotation():
+    w = fig.walk_annotations(fig.parse_diagram(
+        '<diagram><annotations text="A line."><annotation ref="l" text="Line l."/></annotations></diagram>'))
+    assert w["stops"] == 2 and not w["errors"]
+
+
+def test_drawing_of_ignores_annotations_and_names_only():
+    named = DIAGRAM.replace("The dashed line.", "Something else.").replace('at="d" ', 'at="e" ')
+    assert fig.drawing_of(named) == fig.drawing_of(DIAGRAM)
+    assert fig.drawing_of(DIAGRAM.replace("110,40", "111,40")) != fig.drawing_of(DIAGRAM)
+
+
 def test_render_svg_draws_dashes(tmp_path):
     """MuPDF drew every dashed line solid, and reviewers flagged it as the diagram's fault."""
     pytest.importorskip("numpy")

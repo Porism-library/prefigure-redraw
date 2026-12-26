@@ -100,7 +100,7 @@ The result is `diagram.xml`; `build/figure.xml` is the same diagram wrapped in t
 
 ## The elements you need
 
-All of these take `at="name"` (a name for the annotations), `thickness` (a line's width in
+All of these, labels included, take `at="name"` (a name for the annotations), `thickness` (a line's width in
 units, as measured: compare the runs' lengths) and `dash="6 4"` (dash, gap) for broken
 lines.  Draw every broken line with `dash` (a dash-dot is `dash="28 6 2 6"`) and every
 arrowhead with `arrows`, never as rows of short segments laid out by hand: those are
@@ -134,20 +134,76 @@ are drawn invisible.**  `line` is black by default; a `point` is filled red unle
 
 ## Annotations
 
-Give every drawn element you name an annotation, inside one top annotation for the
-figure, saying what the part is and what it does in the text's terms:
+The annotations are the figure for a reader who cannot see it.  They are a tree, walked with
+the arrow keys: the reader hears the opening text, presses Down to go into a part, Left and
+Right to move among the parts of one level, Up to come back out.  What sits under what, and
+in what order, is the only map of the figure they get, so choose it as carefully as the lines.
 
 ```xml
 <annotations>
-  <annotation ref="figure" text="Two increasing curves, phi one above and phi two below, and the staircase graph of f between them.">
-    <annotation ref="phi-one" text="The curve phi one, the upper and steeper, rising through P one and P three."/>
+  <annotation ref="figure" text="Two increasing curves, phi one above phi two, and a staircase curve f climbing back and forth between them. Four parts.">
+    <annotation ref="curves" text="The two bounding curves.">
+      <annotation ref="phi-one" text="The curve phi one, the upper and steeper. It carries P one and P three."><annotation ref="lab-phi-one"/></annotation>
+      <annotation ref="phi-two" text="The curve phi two, the lower. It carries P two and P four."><annotation ref="lab-phi-two"/></annotation>
+    </annotation>
+    <annotation ref="f" text="The staircase f, always rising, through P one, P two, P three, P four and on.">
+      <annotation ref="lab-f"/>
+      <annotation ref="P1" text="P one, above x one: f is on phi one. From here f rises gently."><annotation ref="lab-P1"/></annotation>
+      ...
+    </annotation>
     ...
   </annotation>
 </annotations>
 ```
 
-Write the symbols as they are read aloud (phi one, P sub n plus one).  Annotations
-describe; they do not interpret beyond what the text says.
+**What goes under what**
+
+- Group the parts by what they do in the text, in the text's order: what is given, what is
+  constructed, what results.  Where the text does not settle it, follow the lettering, and
+  the look of the drawing last.  A `ref` that names nothing drawn (`curves` above) makes a
+  group; it needs no `<group>` in the drawing, and it lights up everything in it.
+- Keep a level to about seven parts.  A true sequence, such as the points along a line, may
+  be longer.  A figure of only a few parts needs no groups.
+- Put the points that lie on a line or curve under it, in order along it.
+- A point on two lines may stand under both, each time with the words that fit there.  But
+  **an annotation that has others inside it, a label included, may appear only once**:
+  repeated, its first place is lost and the reader cannot reach it.  So attach the point's
+  label in one place and repeat the point elsewhere without it.
+- A label is never a stop of its own ("Label K." tells the reader nothing).  Give every
+  `<label>` an `at` and put it, **without `text`**, inside the annotation of what it names:
+  the two light up together.  A label that says something no part does is the exception.
+- A place that matters but has no dot, such as a corner of a curve, gets an annotation too:
+  a new `ref` holding its label.
+
+**What each one says**
+
+- The name first, then what matters most: "L one, fifth on l, where l meets B squared again."
+  One or two short sentences; a part's place on the page only where it helps.
+- The opening text in about 40 words: what the figure is, then how many parts follow.
+- State every incidence the text uses (three points on one line, a point on two curves),
+  on the line or on the point.
+- Describe what is drawn; do not interpret beyond what the text says, and do not announce
+  what the text has yet to prove.  Where one dot has two letters that a proof will show to be
+  the same, say that both are printed there, not why.
+- Order, direction or length that the drawing shows and the text does not claim is "as
+  drawn": "B, between A and C as drawn."
+- Say symbols as they are read aloud, in one way throughout ("P one", "P sub n plus one"),
+  and write in the language of the text around the figure.
+
+`./fig annotations` prints the tree as a reader meets it and lists what breaks these rules;
+`./fig build` says so too.  Then walk it yourself: could you follow the text with this alone?
+
+**Redoing only the annotations** of a diagram that is already drawn and reviewed: keep the old
+one as `original.xml`, change nothing in `diagram.xml` but the `<annotations>` and the `at`
+names they need (on a label, or on one line of a group), and run
+`./fig annotations original.xml`, which also checks that the drawing is the same.  Take facts
+from the drawing's coordinates and the text, not only from the old annotations: they may have
+missed one.
+Saying what lies on what is a second look at the drawing.  If a statement you would make from
+the text or the original fails in the coordinates (a circle that should pass through a point
+and misses it, a curve that stops where the original's runs on, one curve drawn as two), the
+drawing is wrong: do not write around it, and say so in `notes.md`, so that the drawing is
+corrected first.
 
 ## Review, and correcting
 

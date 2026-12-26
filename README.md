@@ -15,7 +15,8 @@ The skill has two parts:
   coordinate grid. `sample` lists the dark runs down each column or row, which tells the
   curves of a one-colour drawing apart. `zoom` enlarges a detail. `build` builds the diagram
   with PreFigure and writes an overlay of the redraw on the original (red: original only,
-  blue: redraw only), with a match score.
+  blue: redraw only), with a match score. `annotations` prints what a screen reader's user
+  hears, in the order the arrow keys reach it, and flags parts that cannot be reached.
 
 `references/review.md` is the brief for a second agent that reviews a redraw blind.
 
