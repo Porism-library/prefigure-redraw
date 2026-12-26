@@ -8,6 +8,9 @@
     ./fig sample [STEP] [--rows]     the dark runs met by every STEP-th column (or row), top to bottom
     ./fig zoom LEFT BOTTOM WIDTH HEIGHT NAME   part of the figure, enlarged: zoom/NAME.png
     ./fig build                      build diagram.xml with PreFigure and compare it with the figure
+    ./fig annotations [ORIGINAL.xml] the annotations of diagram.xml as a screen reader's user walks
+                                     them, and what is wrong with their structure; with ORIGINAL.xml,
+                                     also whether the drawing is still that one's
 
 SOURCE is the figure: a PDF (one page, cropped to the figure, as a scan's crop is) or an
 image (PNG, JPEG, TIFF, GIF, WebP).  All positions are in the figure's own units: for a PDF,
@@ -43,6 +46,8 @@ SCAN_INK = 210          # ... and of the scan, unless "scan_ink" says otherwise.
                         # are often printed pale grey (160-210): at 140 they vanished from `sample` and
                         # the overlay, and the drawer took them for extras (Emch 1912, Annals of Math. 14)
 NEAR = 3                # units: ink within this distance counts as matched
+LEVEL = 10              # more stops than this on one level of the annotations is worth a warning
+OPENING = 60            # ... and so are more words than this in the opening text
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".gif", ".webp", ".bmp"}
 
 
@@ -347,6 +352,100 @@ def cmd_zoom(s: dict, args: list[str]) -> None:
     print(f"{out}: x {left:g}-{left + w:g}, y {bottom:g}-{bottom + h:g}, {scale:g} pixels per unit")
 
 
+def parse_diagram(text: str):
+    import xml.etree.ElementTree as ET
+    return ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", text))
+
+
+def walk_annotations(root) -> dict:
+    """The annotations of a <diagram> as diagcess, the reader software of PreTeXt's pages, walks
+    them: {"lines": the tree as text, "stops", "farthest" (key presses to the last stop reached),
+    "errors": what makes a part unreachable or silent, "warnings": what makes it hard to use}."""
+    lines, errors, warnings, places = [], [], [], {}
+    farthest = stops = 0
+    top = root.find("annotations")
+    if top is None:
+        return {"lines": [], "stops": 0, "farthest": 0, "errors": ["the diagram has no <annotations>"], "warnings": []}
+    drawn = {e.get("at"): e for e in root.iter() if e.get("at")}
+    labels = {at for at, e in drawn.items() if e.tag == "label"}
+    own = {at for at, e in drawn.items() if e.get("annotate") == "yes"}   # brings its own text
+
+    def visit(a, depth: int, keys: int, parent: str) -> None:
+        nonlocal farthest, stops
+        ref, text = a.get("ref", ""), " ".join(a.get("text", "").split())
+        kids = [k for k in a if k.tag == "annotation"]
+        places.setdefault(ref, []).append((parent, bool(kids)))
+        spoken = [k for k in kids if k.get("text") or k.get("ref") in own]
+        if not text and ref not in own:
+            if kids:
+                errors.append(f'"{ref}" has annotations inside it but no text: the reader cannot get to them')
+            return
+        stops += 1
+        farthest = max(farthest, keys)
+        lit = [k.get("ref", "") for k in kids if k not in spoken]
+        lines.append("  " * depth + f"- [{ref}{''.join(' + ' + l for l in lit)}] {text or '(text from the drawing)'}")
+        if ref in labels:
+            warnings.append(f'the label "{ref}" is a stop of its own: put it, without text, inside what it names')
+        if len(spoken) > LEVEL:
+            warnings.append(f'"{ref}" holds {len(spoken)} stops on one level: group them, unless they are a sequence')
+        for i, k in enumerate(spoken):
+            visit(k, depth + 1, keys + 1 + i, ref)
+        for k in kids:
+            if k not in spoken:
+                visit(k, depth + 1, 0, ref)
+
+    # <annotations text="..."> is PreFigure's short form of a top annotation of the figure
+    tops = [k for k in top if k.tag == "annotation"]
+    if top.get("text"):
+        import xml.etree.ElementTree as ET
+        fig = ET.Element("annotation", {"ref": "figure", "text": top.get("text", "")})
+        fig.extend(tops)
+        tops = [fig]
+    if len(tops) != 1:
+        errors.append(f"there are {len(tops)} top annotations: put everything inside one, for the figure")
+    for a in tops:
+        visit(a, 0, 0, "")
+    for ref, at in places.items():
+        if sum(kids for _, kids in at) > 1:
+            errors.append(f'"{ref}" appears {sum(kids for _, kids in at)} times with annotations inside it (a label '
+                          "counts): only the last can be reached.  Keep them in one place and repeat it bare elsewhere")
+        parents = [p for p, _ in at]
+        for p in sorted({p for p in parents if parents.count(p) > 1 and len(places.get(p, [])) < 2}):
+            errors.append(f'"{ref}" appears twice inside "{p}"')
+    if tops and len(tops[0].get("text", "").split()) > OPENING:
+        warnings.append(f"the opening text has {len(tops[0].get('text', '').split())} words: about 40 is enough")
+    return {"lines": lines, "stops": stops, "farthest": farthest, "errors": errors, "warnings": warnings}
+
+
+def drawing_of(text: str) -> str:
+    """A diagram without its annotations and the names they use: what is drawn, and nothing else."""
+    import xml.etree.ElementTree as ET
+    root = parse_diagram(text)
+    for a in root.findall("annotations"):
+        root.remove(a)
+    for e in root.iter():
+        e.attrib.pop("at", None)
+    return ET.canonicalize(ET.tostring(root, encoding="unicode"), strip_text=True)
+
+
+def cmd_annotations(s: dict, args: list[str]) -> None:
+    text = (s["dir"] / "diagram.xml").read_text()
+    w = walk_annotations(parse_diagram(text))
+    print("\n".join(w["lines"]))
+    print(f"{w['stops']} stops; the farthest is {w['farthest']} key presses from the opening text.")
+    if args:
+        same = drawing_of(text) == drawing_of((s["dir"] / args[0]).read_text())
+        if not same:
+            w["errors"].append(f"the drawing is not the one of {args[0]}: only the annotations and the at names may change")
+        else:
+            print(f"The drawing is the one of {args[0]}.")
+    for kind in ("errors", "warnings"):
+        for m in w[kind]:
+            print(f"{kind[:-1].upper()}: {m}")
+    if w["errors"]:
+        sys.exit(1)
+
+
 def wrapped(diagram: str, label: str) -> str:
     """diagram.xml (a <diagram> element) inside the <prefigure> element PreTeXt reads."""
     body = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", diagram)
@@ -377,6 +476,9 @@ def build(s: dict) -> dict:
         errors.append(f'margins="{root.get("margins")}": they must be "(0,0,0,0)", so the diagram lays over the figure')
     if root.find("annotations") is None:
         errors.append("the diagram has no <annotations>: describe it part by part for screen readers")
+    else:
+        walk = walk_annotations(root)
+        errors += walk["errors"]
     if errors:
         return {"ok": False, "errors": errors}
     b = d / "build"
@@ -393,7 +495,7 @@ def build(s: dict) -> dict:
         hint = ("\n(If it is about MathJax or labels: run `prefig init`, which needs Node.js.)"
                 if re.search(r"mathjax|mj_sre|node", said, re.I) else "")
         return {"ok": False, "errors": ["PreFigure did not build the diagram:\n" + said[-2500:] + hint]}
-    return {"ok": True, "errors": [], "svg": str(svg), "size": (W, H)}
+    return {"ok": True, "errors": [], "svg": str(svg), "size": (W, H), "warnings": walk["warnings"]}
 
 
 def compare(s: dict, svg: str) -> dict:
@@ -440,6 +542,8 @@ def cmd_build(s: dict, args: list[str]) -> None:
           "so they never match fully; lines and curves should.  Red in the overlay is something of the scan "
           "the redraw lacks or misplaces; blue, something the redraw adds or misplaces.\n"
           f"The diagram as PreTeXt reads it: {s['dir'] / 'build' / 'figure.xml'}; as SVG: {res['svg']}.")
+    for w in res["warnings"]:
+        print(f"ANNOTATIONS: {w}")
     if m["renderer"] == "mupdf":
         print("WARNING: no rsvg-convert or resvg-py here, so redraw.png and compare.png show dashed and "
               "dotted lines as solid and leave out arrowheads.  That is the picture's fault, not the "
@@ -451,7 +555,8 @@ def main(argv: list[str]) -> None:
         return cmd_init(argv[1:])
     if len(argv) < 2:
         sys.exit(__doc__)
-    cmds = {"check": cmd_check, "grid": cmd_grid, "sample": cmd_sample, "zoom": cmd_zoom, "build": cmd_build}
+    cmds = {"check": cmd_check, "grid": cmd_grid, "sample": cmd_sample, "zoom": cmd_zoom, "build": cmd_build,
+            "annotations": cmd_annotations}
     if argv[1] not in cmds:
         sys.exit(__doc__)
     cmds[argv[1]](load(argv[0]), argv[2:])
