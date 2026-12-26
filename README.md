@@ -2,7 +2,7 @@
 
 An agent skill that redraws a scanned or raster line drawing as a
 [PreFigure](https://prefigure.org) diagram. The diagram lays exactly over the original and
-carries annotations for screen readers. It was written for [Porism](https://porism-library.github.io/porism-catalog/),
+carries annotations for screen readers. It was written for [Porism](https://porism-library.org/),
 which redraws the figures of public-domain mathematics books, but it works for any figure:
 a crop of a scanned page, a diagram from an old paper, a PNG of a construction.
 

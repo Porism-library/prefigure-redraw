@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: A wrong figure in a Porism edition
-    url: https://porism-library.github.io/porism-catalog/contribute/#report
+    url: https://porism-library.org/contribute/#report
     about: To get one published Porism figure redrawn or fixed, use the "Report a problem" link on its page. It becomes a figures job.
   - name: PreFigure itself
     url: https://prefigure.org
